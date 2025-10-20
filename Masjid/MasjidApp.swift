@@ -1,9 +1,4 @@
-//
-//  MasjidApp.swift
-//  Masjid
-//
-//  Created by Bawer Bajelori on 1/12/23.
-//
+
 
 import SwiftUI
 

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftSoup
+import Combine
 
 struct HomeViewState {
     let prayerTimes: [PrayerTime]
@@ -71,16 +72,59 @@ enum LoadingState {
 
 class HomeViewModel: ObservableObject {
     @Published var state: HomeViewState
-    
+
+    // Persisted toggle state
+    @Published private(set) var enabledPrayers: Set<PrayerType> = []
+    private let enabledKey = "enabled_prayer_notifications_v1"
+
+    // 🔁 NEW: timer to live-update the highlighted row
+    private var currentPrayerTimer: AnyCancellable?
+
     init(state: HomeViewState = HomeViewState()) {
         self.state = state
+        self.enabledPrayers = Self.loadEnabledPrayers(from: enabledKey)
+        startCurrentPrayerTimer()  // start immediately; will update once data arrives
         fetchPrayerData()
     }
     
     func errorButtonOnClick() {
         fetchPrayerData()
     }
+
+    // MARK: - Toggle helpers (used by row buttons)
+    func isNotificationEnabled(for type: PrayerType) -> Bool {
+        enabledPrayers.contains(type)
+    }
+
+    func toggleNotification(for prayer: PrayerTime) {
+        let type = prayer.type
+        if enabledPrayers.contains(type) {
+            // Turn OFF
+            enabledPrayers.remove(type)
+            Self.saveEnabledPrayers(enabledPrayers, to: enabledKey)
+            NotificationsManager.shared.cancelAll(for: type)
+        } else {
+            // Turn ON
+            enabledPrayers.insert(type)
+            Self.saveEnabledPrayers(enabledPrayers, to: enabledKey)
+            NotificationsManager.shared.scheduleSingle(prayer: prayer)
+        }
+        objectWillChange.send()
+    }
     
+    
+    private static func loadEnabledPrayers(from key: String) -> Set<PrayerType> {
+        let raw = UserDefaults.standard.array(forKey: key) as? [String] ?? []
+        let mapped = raw.compactMap { PrayerType(rawValue: $0) }
+        return Set(mapped)
+    }
+
+    private static func saveEnabledPrayers(_ set: Set<PrayerType>, to key: String) {
+        let arr = set.map { $0.rawValue }
+        UserDefaults.standard.set(arr, forKey: key)
+    }
+    
+    // MARK: - Data
     func scrapeIqamaTimes(completion: @escaping (Result<String, Error>) -> Void) {
         guard let url = URL(string: IQAMA_TIME_URL) else {
             completion(.failure(NSError(domain: "Invalid URL", code: 1, userInfo: nil)))
@@ -119,9 +163,10 @@ class HomeViewModel: ObservableObject {
             iso8601: ISO8601_PARAM
         )) { [weak self] (result: Result<API.Types.Response.PrayerTimes, API.Types.Error>) in
             DispatchQueue.main.async {
+                guard let self else { return }
                 switch result {
                 case .success(let success):
-                    self?.scrapeIqamaTimes { result in
+                    self.scrapeIqamaTimes { result in
                         switch result {
                         case .success(let text):
                             StringUtils.parseIqamaTimes(text)
@@ -167,19 +212,23 @@ class HomeViewModel: ObservableObject {
                                 )
                             ]
                             
-                            let currentPrayerType = self?.determineCurrentPrayer(prayerTimes: prayerTimes)
+                            let currentPrayerType = self.determineCurrentPrayer(prayerTimes: prayerTimes)
                             
-                            self?.state = HomeViewState(
+                            self.state = HomeViewState(
                                 prayerTimes: prayerTimes,
                                 currentPrayerType: currentPrayerType,
                                 loadingState: .success,
                                 khutbah1Time: iqamaMap[.khutbah1] ?? "",
                                 khutbah2Time: iqamaMap[.khutbah2] ?? ""
                             )
+
+                            // Only schedule for prayers the user has enabled
+                            let enabledList = prayerTimes.filter { self.enabledPrayers.contains($0.type) }
+                            NotificationsManager.shared.scheduleAthanNotifications(for: enabledList)
                             
                         case .failure(let error):
                             print("Error fetching web page: \(error.localizedDescription)")
-                            self?.state = HomeViewState(
+                            self.state = HomeViewState(
                                 prayerTimes: [],
                                 loadingState: .error
                             )
@@ -187,7 +236,7 @@ class HomeViewModel: ObservableObject {
                     }
                     
                 case .failure(_):
-                    self?.state = HomeViewState(
+                    self.state = HomeViewState(
                         prayerTimes: [],
                         loadingState: .error
                     )
@@ -197,18 +246,49 @@ class HomeViewModel: ObservableObject {
     }
     
     private func determineCurrentPrayer(prayerTimes: [PrayerTime]) -> PrayerType? {
-            for (index, prayer) in prayerTimes.enumerated() {
-                guard let prayerDate = prayer.dateTime else { continue }
+        for (index, prayer) in prayerTimes.enumerated() {
+            guard let prayerDate = prayer.dateTime else { continue }
 
-                let nextPrayerDate = index == prayerTimes.count - 1
-                    ? Calendar.current.date(byAdding: .day, value: 1, to: prayerTimes.first?.dateTime ?? Date())
-                    : prayerTimes[index + 1].dateTime
+            let nextPrayerDate = index == prayerTimes.count - 1
+                ? Calendar.autoupdatingCurrent.date(byAdding: .day, value: 1, to: prayerTimes.first?.dateTime ?? Date())
+                : prayerTimes[index + 1].dateTime
 
-                if let nextPrayerDate = nextPrayerDate, TimeUtils.isCurrentTime(between: prayerDate, and: nextPrayerDate) {
-                    return prayer.type
+            if let nextPrayerDate = nextPrayerDate, TimeUtils.isCurrentTime(between: prayerDate, and: nextPrayerDate) {
+                return prayer.type
+            }
+        }
+        return nil
+    }
+
+    @MainActor
+    func requestNotificationAuthorization() async {
+        _ = await NotificationsManager.shared.requestAuthorizationIfNeeded()
+    }
+
+    // MARK: - 🔁 live highlight
+    private func startCurrentPrayerTimer() {
+        currentPrayerTimer?.cancel()
+        // Update every 30s; cheap computation
+        currentPrayerTimer = Timer.publish(every: 30, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let newType = self.determineCurrentPrayer(prayerTimes: self.state.prayerTimes)
+                if newType != self.state.currentPrayerType {
+                    self.state = HomeViewState(
+                        prayerTimes: self.state.prayerTimes,
+                        currentPrayerType: newType,
+                        loadingState: self.state.loadingState,
+                        errorMessage: self.state.errorMessage,
+                        errorButtonMessage: self.state.errorButtonMessage,
+                        khutbah1Time: self.state.khutbah1Time,
+                        khutbah2Time: self.state.khutbah2Time,
+                        khutbahCardTitle: self.state.khutbahCardTitle,
+                        prayerColumnTitle: self.state.prayerColumnTitle,
+                        athanColumnTitle: self.state.athanColumnTitle,
+                        iqamaColumnTitle: self.state.iqamaColumnTitle
+                    )
                 }
             }
-
-            return nil
-        }
+    }
 }

@@ -31,6 +31,11 @@ struct HomeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            await viewModel.requestNotificationAuthorization()
+        }
+        // Make the view model available to rows for toggling
+        .environmentObject(viewModel)
     }
 }
 
@@ -189,6 +194,9 @@ struct PrayerTimeTableLegend: View {
                 .fontWeight(.bold)
                 .foregroundColor(Color.white)
                 .frame(maxWidth: .infinity, alignment: Alignment.trailing)
+            Spacer()
+            
+            Text("      ")
         }
         .padding(EdgeInsets(top: 8, leading: 8, bottom: 0, trailing: 8))
     }
@@ -197,6 +205,7 @@ struct PrayerTimeTableLegend: View {
 struct PrayerTimeRow: View {
     var prayerTime: PrayerTime
     var isCurrentPrayer: Bool
+    @EnvironmentObject private var viewModel: HomeViewModel
     
     var body: some View {
         HStack(spacing: 0) {
@@ -213,6 +222,17 @@ struct PrayerTimeRow: View {
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, 8)
+
+            // Toggle button (on/off)
+            Button {
+                viewModel.toggleNotification(for: prayerTime)
+            } label: {
+                Image(viewModel.isNotificationEnabled(for: prayerTime.type)
+                      ? "baseline_notifications_active_24"
+                      : "baseline_notifications_off_24")
+                    .iconFormat()
+            }
+            .buttonStyle(.plain)
         }
         .padding(.vertical, 8)
         .background(isCurrentPrayer ? Color.blue.opacity(0.8) : Color.clear)
