@@ -1,9 +1,3 @@
-//
-//  VideosViewModel.swift
-//  Masjid
-//
-//  Created by Bawer Bajelori on 1/23/23.
-//
 
 import SwiftUI
 

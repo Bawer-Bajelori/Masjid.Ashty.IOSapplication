@@ -1,9 +1,4 @@
-//
-//  SwiftUIView.swift
-//  Masjid
-//
-//  Created by Bawer Bajelori on 3/1/23.
-//
+
 
 import SwiftUI
 

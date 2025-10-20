@@ -11,46 +11,46 @@ class StringUtils {
     
     public static var iqamaTimesMap: [PrayerType: String] = [:]
     
-    public static func parseIqamaTimes(_ text: String) -> [PrayerType: String] {
+    public static func parseIqamaTimes(_ text: String){
         let words = text.split(separator: " ").map { String($0) }
         
         for (index, word) in words.enumerated() {
             let nextWord = index < words.count - 1 ? words[index + 1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
-            print("Processing word: \(word), nextWord: \(nextWord)") // Debugging
+            
             
             switch word.lowercased() {
             case "fajir", "fajr":
                 if validateIqamaTime(nextWord) {
-                    print("Fajr time found: \(nextWord) AM") // Debugging
+                    
                     iqamaTimesMap[.fajr] = "\(nextWord) AM"
                 }
             case "zhur", "dhuhr", "dhur", "zhuhr", "zuhr":
                 if validateIqamaTime(nextWord) {
                     let time = nextWord[nextWord.index(nextWord.startIndex, offsetBy: 1)] == ":" ? "\(nextWord) PM" : "\(nextWord) AM"
-                    print("Dhuhr time found: \(time)") // Debugging
+                   
                     iqamaTimesMap[.dhuhr] = time
                 }
             case "asr":
                 if validateIqamaTime(nextWord) {
-                    print("Asr time found: \(nextWord) PM") // Debugging
+                    
                     iqamaTimesMap[.asr] = "\(nextWord) PM"
                 }
             case "maghrib", "maghreb":
                 if validateIqamaTime(nextWord) || nextWord.lowercased() == "sunset" {
                     let maghribTime = nextWord.lowercased() == "sunset" ? "Sunset" : nextWord
-                    print("Maghrib time found: \(maghribTime)") // Debugging
+                    
                     iqamaTimesMap[.maghrib] = maghribTime.capitalized
                 }
             case "isha", "isha'a", "esha", "esha'a":
                 if validateIqamaTime(nextWord) {
-                    print("Isha time found: \(nextWord) PM") // Debugging
+                
                     iqamaTimesMap[.isha] = "\(nextWord) PM"
                 }
             case "khutbah", "khutbah#", "khutba#", "khutba":
                 addKhutbahTime(words, index: index)
                 print("Khutbah times found: \(KhutbahTimesView.self)")
             default:
-                print("Word not matched: \(word)") // Debugging 
+              
                 break
             }
         }
@@ -63,14 +63,14 @@ class StringUtils {
                 
                 if khutbahNum == "1" {
                     iqamaTimesMap[.khutbah1] = time
-                    print("Khutbah 1 time found: \(time)") // Debugging line
+                    
                 } else if khutbahNum == "2" {
                     iqamaTimesMap[.khutbah2] = time
-                    print("Khutbah 2 time found: \(time)") // Debugging line
+                    
                 }
             }
             
-            return iqamaTimesMap
+           
         }
     
     

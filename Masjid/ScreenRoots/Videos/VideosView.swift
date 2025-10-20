@@ -1,9 +1,4 @@
-//
-//  Videos.swift
-//  Masjid
-//
-//  Created by Bawer Bajelori on 1/18/23.
-//
+
 
 import SwiftUI
 
